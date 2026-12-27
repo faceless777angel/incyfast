@@ -1,0 +1,9 @@
+.build/
+output/
+*.xcodeproj/
+Vendor/
+App/Assets.xcassets/
+.DS_Store
+*.mobileprovision
+*.p12
+*.ipa
