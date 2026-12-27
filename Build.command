@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-export PATH="/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$PATH"
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin"
 if [ "$(uname -s)" != Darwin ]; then
     echo "Для сборки нужен Mac с Xcode. На Windows используй GitHub Actions."
     exit 1
@@ -15,6 +15,10 @@ python3 Scripts/verify.py
 mkdir -p .build output
 xcrun swiftc Shared/Profiles.swift Tests/main.swift -o .build/ProfileTests
 .build/ProfileTests
+sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+flags=(-typecheck -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -swift-version 5)
+xcrun swiftc "${flags[@]}" -module-name Veya App/*.swift Shared/*.swift
+xcrun swiftc "${flags[@]}" -module-name Tunnel -application-extension -import-objc-header Tunnel/Bridge.h Tunnel/*.swift
 xcrun swift Scripts/Icon.swift
 bash Scripts/core.sh
 xcodegen generate

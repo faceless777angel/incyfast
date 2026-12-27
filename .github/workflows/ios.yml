@@ -41,7 +41,14 @@ jobs:
           cache: true
           cache-dependency-path: Scripts/core.sh
       - name: Prepare XcodeGen
-        run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 3 --max-time 90 -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          chmod +x xcodegen/bin/xcodegen
+          test -x "$RUNNER_TEMP/xcodegen/bin/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Test, compile and verify
         run: bash Build.command
       - uses: actions/upload-artifact@v7
