@@ -157,8 +157,7 @@ struct AddView: View {
                     PasteButton(payloadType:String.self) {strings in input = strings.joined(separator:"\n")}
                         .tint(.mintLight)
                     Button {picking=true} label:{Label("Открыть файл",systemImage:"doc")}
-                } header:{Text("Сервер или подписка HTTPS")}
-                footer:{Text("VLESS, Trojan, VMess, Shadowsocks. Можно вставить несколько ссылок, список Base64 или JSON с выходами Xray. Зашифрованные ссылки INCY не поддерживаются.")}
+                } header:{Text("Сервер или подписка HTTPS")} footer:{Text("VLESS, Trojan, VMess, Shadowsocks. Можно вставить несколько ссылок, список Base64 или JSON с выходами Xray. Зашифрованные ссылки INCY не поддерживаются.")}
                 Section {
                     Button("Продолжить") {submit(input)}
                         .fontWeight(.semibold).disabled(input.isEmpty)

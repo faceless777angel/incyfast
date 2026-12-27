@@ -50,7 +50,8 @@ final class Session: ObservableObject {
         do { profiles = try await Vault.read() }
         catch {issue = ProfileIssue.load.localizedDescription;return}
         available = true
-        if let m = try? await existing() {bind(m)}
+        let known = try? await existing()
+        if let m = known { bind(m) }
     }
     private func existing() async throws -> NETunnelProviderManager? {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
@@ -69,9 +70,12 @@ final class Session: ObservableObject {
             defer {busy = false}
             do {
                 let m: NETunnelProviderManager
-                if let known = manager {m = known}
-                else if let found = try await existing() {m = found}
-                else {m = NETunnelProviderManager()}
+                if let known = manager {
+                    m = known
+                } else {
+                    let found = try await existing()
+                    m = found ?? NETunnelProviderManager()
+                }
                 if m.protocolConfiguration == nil || !m.isEnabled {
                     let proto = NETunnelProviderProtocol()
                     proto.providerBundleIdentifier = providerID

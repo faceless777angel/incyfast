@@ -41,3 +41,35 @@ func TestBatch(t *testing.T){
     p.Close()
     select{case n:= <-done: if n!=0{t.Fatal("unexpected data")};case <-time.After(time.Second):t.Fatal("shutdown blocked")}
 }
+
+// Exercise both directions of the actual Xray TUN stack without contacting a
+// server. The local stack itself answers ICMP echo on documentation addresses.
+func TestLocalStack(t *testing.T) {
+    id := start(sample)
+    if id==0 { t.Fatal("could not start TUN") }
+    defer VeyaStop()
+    for _,ip:=range [][]byte{
+        {0x45,0,0,28,0,0,0,0,64,1,0,0,10,88,0,2,192,0,2,1,8,0,0,0,0,1,0,1},
+        {0x60,0,0,0,0,8,58,64,
+            0xfd,0x70,0x76,0x65,0x79,0x61,0,0,0,0,0,0,0,0,0,2,
+            0x20,1,0x0d,0xb8,0,0,0,0,0,0,0,0,0,0,0,1,
+            128,0,0,0,0,1,0,2},
+    } {
+        frame:=append([]byte{0,byte(len(ip))},ip...)
+        if !tun.AppleSubmit(id,frame){t.Fatal("could not submit packet")}
+        result:=make(chan []byte,1)
+        go func(){
+            dst:=make([]byte,65536)
+            count:=tun.AppleReceive(id,dst)
+            result<-dst[:count]
+        }()
+        select{
+        case got:= <-result:
+            if len(got)!=len(frame) || got[2]>>4!=ip[0]>>4{t.Fatal("unexpected IP response")}
+            if ip[0]>>4==4 && got[22]!=0 {t.Fatal("IPv4 echo")}
+            if ip[0]>>4==6 && got[42]!=129 {t.Fatal("IPv6 echo")}
+        case <-time.After(3*time.Second):
+            t.Fatal("TUN round trip timed out")
+        }
+    }
+}
