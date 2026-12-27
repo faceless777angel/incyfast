@@ -1,0 +1,78 @@
+name: Veya
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    SDKROOT: iphoneos
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    SUPPORTED_PLATFORMS: iphoneos
+    SUPPORTS_MACCATALYST: NO
+    ONLY_ACTIVE_ARCH: NO
+    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    BASE_BUNDLE_ID: app.veya.mobile
+    ENABLE_BITCODE: NO
+    DEAD_CODE_STRIPPING: YES
+    GENERATE_INFOPLIST_FILE: NO
+  configs:
+    Release:
+      SWIFT_COMPILATION_MODE: wholemodule
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
+      STRIP_INSTALLED_PRODUCT: YES
+      COPY_PHASE_STRIP: YES
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+targets:
+  Veya:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+      - path: Vendor/Licenses.txt
+        buildPhase: resources
+    settings:
+      base:
+        INFOPLIST_FILE: App-Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: "$(BASE_BUNDLE_ID)"
+        CODE_SIGN_ENTITLEMENTS: App.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: Tunnel
+        embed: true
+      - sdk: NetworkExtension.framework
+  Tunnel:
+    type: app-extension
+    platform: iOS
+    sources: [Tunnel]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: "$(BASE_BUNDLE_ID).Tunnel"
+        CODE_SIGN_ENTITLEMENTS: Tunnel.entitlements
+        INFOPLIST_FILE: Tunnel-Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: "Tunnel/Bridge.h"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LIBRARY_SEARCH_PATHS: ['$(inherited)', '$(SRCROOT)/Vendor']
+        OTHER_LDFLAGS: ['$(inherited)', '-lVeya', '-lresolv', '-liconv', '-lz']
+    dependencies:
+      - sdk: NetworkExtension.framework
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: SystemConfiguration.framework
+schemes:
+  Veya:
+    build:
+      targets:
+        Veya: all
+        Tunnel: all
+    run:
+      config: Release
+    archive:
+      config: Release

@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH="/opt/homebrew/bin:/usr/local/bin:/opt/local/bin:$PATH"
+if [ "$(uname -s)" != Darwin ]; then
+    echo "Для сборки нужен Mac с Xcode. На Windows используй GitHub Actions."
+    exit 1
+fi
+xcodebuild -version
+xcrun --sdk iphoneos --show-sdk-version
+command -v xcodegen >/dev/null || { echo "Установи XcodeGen, например brew install xcodegen";exit 1; }
+command -v go >/dev/null || { echo "Установи Go 1.27.5 или новее.";exit 1; }
+go version
+python3 Scripts/verify.py
+mkdir -p .build output
+xcrun swiftc Shared/Profiles.swift Tests/main.swift -o .build/ProfileTests
+.build/ProfileTests
+xcrun swift Scripts/Icon.swift
+bash Scripts/core.sh
+xcodegen generate
+if [ "$#" -gt 0 ] && [ "$1" = "--prepare" ]; then
+    echo "Veya.xcodeproj готов."
+    exit 0
+fi
+xcodebuild -project Veya.xcodeproj -scheme Veya -configuration Release \
+    -sdk iphoneos -destination 'generic/platform=iOS' \
+    -derivedDataPath "$PWD/.build/DerivedData" \
+    CODE_SIGN_IDENTITY="" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
+app="$PWD/.build/DerivedData/Build/Products/Release-iphoneos/Veya.app"
+xcrun lipo -verify_arch arm64 "$app/Veya"
+xcrun lipo -verify_arch arm64 "$app/PlugIns/Tunnel.appex/Tunnel"
+stage="$(mktemp -d "$PWD/.build/package.XXXXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/Payload"
+ditto --norsrc "$app" "$stage/Payload/Veya.app"
+(cd "$stage" && /usr/bin/zip -q -X -r Veya-unsigned.ipa Payload)
+python3 Scripts/verify.py "$stage/Veya-unsigned.ipa"
+mv "$stage/Veya-unsigned.ipa" output/Veya-unsigned.ipa
+(cd output && shasum -a 256 Veya-unsigned.ipa > SHA256.txt)
+du -h output/Veya-unsigned.ipa
