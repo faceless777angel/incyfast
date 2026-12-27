@@ -15,6 +15,8 @@ python3 Scripts/verify.py
 mkdir -p .build output
 xcrun swiftc Shared/Profiles.swift Tests/main.swift -o .build/ProfileTests
 .build/ProfileTests
+xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library Shared/*.swift Tests/Refresh.swift -o .build/RefreshTests
+.build/RefreshTests
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 flags=(-typecheck -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -swift-version 5)
 xcrun swiftc "${flags[@]}" -module-name Veya App/*.swift Shared/*.swift
@@ -37,9 +39,10 @@ stage="$(mktemp -d "$PWD/.build/package.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Payload"
 ditto --norsrc "$app" "$stage/Payload/Veya.app"
-(cd "$stage" && /usr/bin/zip -q -X -r Veya-unsigned.ipa Payload)
-python3 Scripts/verify.py "$stage/Veya-unsigned.ipa"
-mv "$stage/Veya-unsigned.ipa" output/Veya-unsigned.ipa
-(cd output && shasum -a 256 Veya-unsigned.ipa > SHA256.txt)
+python3 Scripts/adhoc.py "$stage/Payload/Veya.app"
+(cd "$stage" && /usr/bin/zip -q -X -r Veya-1.1-TrollStore.ipa Payload)
+python3 Scripts/verify.py "$stage/Veya-1.1-TrollStore.ipa"
+mv "$stage/Veya-1.1-TrollStore.ipa" output/Veya-1.1-TrollStore.ipa
+(cd output && shasum -a 256 Veya-1.1-TrollStore.ipa > SHA256.txt)
 cat output/SHA256.txt
-du -h output/Veya-unsigned.ipa
+du -h output/Veya-1.1-TrollStore.ipa

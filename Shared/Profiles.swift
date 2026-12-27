@@ -1,7 +1,7 @@
 import Foundation
 
 struct Node: Identifiable, Codable, Equatable {
-    let id: UUID
+    var id: UUID
     var title: String
     let kind: String
     let value: String
@@ -22,6 +22,10 @@ struct ProfileList: Codable {
     var nodes: [Node] = []
     var selected: UUID?
     var subscription: String?
+    // Optional fields keep lists saved by Veya 1.0 readable.
+    var lastChecked: Date?
+    var etag: String?
+    var modified: String?
     var current: Node? { nodes.first { $0.id == selected } ?? nodes.first }
 }
 
@@ -45,6 +49,8 @@ struct ImportResult {
     var skipped: Int
     var containsJSON: Bool
     var subscription: String?
+    var etag: String?
+    var modified: String?
 }
 
 enum ProfileParser {

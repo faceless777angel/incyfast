@@ -5,20 +5,41 @@ import Combine
 @MainActor
 final class Session: ObservableObject {
     @Published private(set) var profiles = ProfileList()
-    @Published private(set) var busy = true
+    @Published var busy = true
     @Published private(set) var available = false
-    @Published private(set) var status: NEVPNStatus = .invalid
+    @Published var status: NEVPNStatus = .invalid
     @Published var issue: String?
     @Published var preview: ImportResult?
-    private var manager: NETunnelProviderManager?
+    @Published private(set) var refreshing = false
+    @Published private(set) var refreshNote: String?
+    @Published private(set) var refreshFailed = false
+    @Published var automatic = UserDefaults.standard.bool(forKey:"veya.automatic") {
+        didSet {UserDefaults.standard.set(automatic, forKey:"veya.automatic")}
+    }
+    @Published var latencies: [UUID:Int] = [:]
+    @Published var coverage: String?
+    @Published var configured = false
+    @Published var measuring = false
+    @Published var runningNode: Node?
+    var connectionTask: Task<Void,Never>?
+    private var lastAttempt: Date?
+    var manager: NETunnelProviderManager?
     private var observer: AnyCancellable?
-    private var expected = false
-    private var providerID: String { (Bundle.main.bundleIdentifier ?? "app.veya.mobile") + ".Tunnel" }
+    var expected = false
+    var providerID: String { (Bundle.main.bundleIdentifier ?? "app.veya.mobile") + ".Tunnel" }
 
     var idle: Bool {status == .disconnected || status == .invalid}
-    var editable: Bool {available && idle && !busy}
+    var editable: Bool {available && idle && !busy && !refreshing}
+    var canRefresh: Bool {
+        available && !busy && !refreshing && preview == nil && profiles.subscription != nil
+    }
+    var checkedLabel: String {
+        guard let date = profiles.lastChecked else {return "Пока нет проверок"}
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
     var active: Bool {status == .connected || status == .reasserting}
     var top: String {
+        if measuring {return "Выбираю сервер…"}
         switch status {
         case .connected: return "Туннель включён"
         case .connecting: return "Подключение…"
@@ -27,8 +48,9 @@ final class Session: ObservableObject {
         default: return busy ? "Подготовка…" : "Отключено"
         }
     }
-    private func bind(_ m: NETunnelProviderManager) {
+    func bind(_ m: NETunnelProviderManager) {
         manager = m
+        configured = m.isEnabled
         status = m.connection.status
         observer = NotificationCenter.default.publisher(for: .NEVPNStatusDidChange, object: m.connection)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in
@@ -38,9 +60,15 @@ final class Session: ObservableObject {
     func sync() {
         guard let connection = manager?.connection else { return }
         status = connection.status
+        if idle {runningNode = nil}
         if idle && expected && !busy {
             expected = false
-            issue = "Туннель закрылся. Проверь, что профиль поддерживается, а приложение и расширение подписаны с правом Packet Tunnel."
+            connection.fetchLastDisconnectError { [weak self] error in
+                Task { @MainActor in
+                    guard let self, self.idle, !self.expected else {return}
+                    self.issue = error.map { Self.diagnostic($0, .exit) } ?? "Туннель закрылся. Попробуй другой сервер."
+                }
+            }
         }
     }
     func prepare() async {
@@ -53,59 +81,10 @@ final class Session: ObservableObject {
         let known = try? await existing()
         if let m = known { bind(m) }
     }
-    private func existing() async throws -> NETunnelProviderManager? {
+    func existing() async throws -> NETunnelProviderManager? {
         let managers = try await NETunnelProviderManager.loadAllFromPreferences()
         return managers.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == providerID }
     }
-    func toggle() {
-        guard !busy else {return}
-        if !idle {
-            expected = false
-            manager?.connection.stopVPNTunnel()
-            return
-        }
-        guard let node = profiles.current else {return}
-        busy = true
-        Task {
-            defer {busy = false}
-            do {
-                let m: NETunnelProviderManager
-                if let known = manager {
-                    m = known
-                } else {
-                    let found = try await existing()
-                    m = found ?? NETunnelProviderManager()
-                }
-                if m.protocolConfiguration == nil || !m.isEnabled {
-                    let proto = NETunnelProviderProtocol()
-                    proto.providerBundleIdentifier = providerID
-                    proto.serverAddress = "Veya"
-                    proto.disconnectOnSleep = false
-                    m.protocolConfiguration = proto
-                    m.localizedDescription = "Veya"
-                    m.isEnabled = true
-                    try await m.saveToPreferences()
-                    try await m.loadFromPreferences()
-                }
-                bind(m)
-                guard let connection = m.connection as? NETunnelProviderSession else {throw ProfileIssue.denied}
-                if !idle { return }
-                try connection.startTunnel(options: ["profile": node.value as NSString])
-                expected = true
-                status = .connecting
-                // The extension runs without the UI. There is no periodic app timer.
-                Task {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    self.sync()
-                }
-            } catch {
-                expected = false
-                sync()
-                issue = ProfileIssue.denied.localizedDescription
-            }
-        }
-    }
-
     func fetch(_ source: String) {
         guard editable else {return}
         busy = true
@@ -115,23 +94,43 @@ final class Session: ObservableObject {
             catch {issue = (error as? ProfileIssue ?? .invalid).localizedDescription}
         }
     }
-    func accept(_ result: ImportResult) {
-        var updated = profiles
-        if let url = result.subscription {
-            updated.nodes.removeAll { $0.fromSubscription }
-            updated.subscription = url
+    func checkOnOpen(hours: Int) {
+        if ProfileList.due(hours: hours, checked: profiles.lastChecked, attempt: lastAttempt, now: Date()) {
+            refresh()
         }
-        var known = Set(updated.nodes.map(\.identity))
-        for n in result.nodes where known.insert(n.identity).inserted {updated.nodes.append(n)}
-        if updated.nodes.count > 500 {issue = ProfileIssue.tooLarge.localizedDescription;return}
-        if !updated.nodes.contains(where: {$0.fromSubscription}) {updated.subscription = nil}
-        if let old = profiles.current?.identity,
-           let match = updated.nodes.first(where: {$0.identity == old}) {
-            updated.selected = match.id
-        } else {updated.selected = updated.nodes.first?.id}
-        persist(updated)
+    }
+
+    // One writer at a time. Refresh never calls the VPN start or stop routines.
+    func refresh() {
+        guard canRefresh else {return}
+        let snapshot = profiles
+        lastAttempt = Date()
+        refreshing = true
+        refreshNote = nil
+        refreshFailed = false
+        Task {
+            defer {refreshing = false}
+            do {
+                let report = try await Importer.refresh(snapshot)
+                do {try await Vault.write(report.list)}
+                catch {throw ProfileIssue.save}
+                if report.changed {latencies = [:];coverage = nil}
+                profiles = report.list
+                refreshNote = report.message
+            } catch {
+                refreshFailed = true
+                refreshNote = (error as? ProfileIssue ?? .fetch).localizedDescription
+            }
+        }
+    }
+    func accept(_ result: ImportResult) {
+        do {
+            let update = try profiles.merging(result, now: Date())
+            persist(update.list, resetRefresh: result.subscription != nil)
+        } catch {issue = (error as? ProfileIssue ?? .invalid).localizedDescription}
     }
     func select(_ node: Node) {
+        automatic = false
         var updated = profiles
         updated.selected = node.id
         persist(updated)
@@ -140,11 +139,20 @@ final class Session: ObservableObject {
         var updated = profiles
         updated.nodes.removeAll { $0.id == id }
         if updated.selected == id {updated.selected = updated.nodes.first?.id}
-        if !updated.nodes.contains(where: {$0.fromSubscription}) {updated.subscription = nil}
-        persist(updated)
+        updated.etag = nil
+        updated.modified = nil
+        if updated.nodes.isEmpty {updated.clearSource()}
+        persist(updated, resetRefresh: true)
     }
-    func clear() {persist(ProfileList())}
-    private func persist(_ updated: ProfileList) {
+    func forgetSubscription() {
+        var copy = profiles
+        copy.clearSource()
+        copy.nodes.removeAll { $0.fromSubscription }
+        copy.selected = copy.current?.id
+        persist(copy, resetRefresh: true)
+    }
+    func clear() {persist(ProfileList(), resetRefresh: true)}
+    private func persist(_ updated: ProfileList, resetRefresh: Bool = false) {
         guard editable else {return}
         busy = true
         Task {
@@ -152,6 +160,13 @@ final class Session: ObservableObject {
             do {
                 try await Vault.write(updated)
                 profiles = updated
+                if resetRefresh {
+                    latencies = [:]
+                    coverage = nil
+                    refreshNote = nil
+                    refreshFailed = false
+                    lastAttempt = nil
+                }
             } catch {issue = ProfileIssue.save.localizedDescription}
         }
     }
