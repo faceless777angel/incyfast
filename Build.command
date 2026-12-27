@@ -31,8 +31,8 @@ xcodebuild -project Veya.xcodeproj -scheme Veya -configuration Release \
     -derivedDataPath "$PWD/.build/DerivedData" \
     CODE_SIGN_IDENTITY="" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ARCHS=arm64 build
 app="$PWD/.build/DerivedData/Build/Products/Release-iphoneos/Veya.app"
-xcrun lipo -verify_arch arm64 "$app/Veya"
-xcrun lipo -verify_arch arm64 "$app/PlugIns/Tunnel.appex/Tunnel"
+xcrun lipo "$app/Veya" -verify_arch arm64
+xcrun lipo "$app/PlugIns/Tunnel.appex/Tunnel" -verify_arch arm64
 stage="$(mktemp -d "$PWD/.build/package.XXXXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Payload"
@@ -41,4 +41,5 @@ ditto --norsrc "$app" "$stage/Payload/Veya.app"
 python3 Scripts/verify.py "$stage/Veya-unsigned.ipa"
 mv "$stage/Veya-unsigned.ipa" output/Veya-unsigned.ipa
 (cd output && shasum -a 256 Veya-unsigned.ipa > SHA256.txt)
+cat output/SHA256.txt
 du -h output/Veya-unsigned.ipa
