@@ -1,6 +1,14 @@
 name: Build Veya for iPhone
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS builder
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-latest
   push:
     paths:
       - 'App/**'
@@ -17,11 +25,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: veya-${{ github.ref }}
+  group: veya-${{ inputs.runner || 'macos-15-intel' }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
