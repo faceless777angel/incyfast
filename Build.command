@@ -15,7 +15,7 @@ python3 Scripts/verify.py
 mkdir -p .build output
 xcrun swiftc Shared/Profiles.swift Tests/main.swift -o .build/ProfileTests
 .build/ProfileTests
-xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library Shared/*.swift Tests/Refresh.swift -o .build/RefreshTests
+xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -parse-as-library Shared/*.swift Tests/FeedTests.swift -o .build/RefreshTests
 .build/RefreshTests
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 flags=(-typecheck -parse-as-library -sdk "$sdk" -target arm64-apple-ios16.0 -swift-version 5)
